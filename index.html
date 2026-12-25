@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1a1a1a">
+<title>EPUB 閱讀器</title>
+<style>
+  :root {
+    --bg: #1a1a1a;
+    --fg: #f0f0f0;
+    --accent: #4a9eff;
+    --card: #2a2a2a;
+    --border: #444;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+    overflow: hidden;
+  }
+  #app {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  #reader {
+    flex: 1;
+    height: 100%;
+    position: relative;
+  }
+  #upload-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.85);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    backdrop-filter: blur(8px);
+  }
+  #upload-overlay.hidden { display: none; }
+  .upload-box {
+    background: var(--card);
+    border: 2px dashed var(--border);
+    border-radius: 16px;
+    padding: 48px 32px;
+    text-align: center;
+    max-width: 420px;
+    width: 90%;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .upload-box.dragover {
+    border-color: var(--accent);
+    background: #333;
+  }
+  .upload-box h1 {
+    margin: 0 0 12px;
+    font-size: 1.6rem;
+    font-weight: 600;
+  }
+  .upload-box p {
+    margin: 0 0 24px;
+    color: #aaa;
+    font-size: 0.95rem;
+  }
+  #file-input {
+    display: none;
+  }
+  .btn {
+    background: var(--accent);
+    color: white;
+    border: none;
+    padding: 12px 28px;
+    border-radius: 8px;
+    font-size: 1rem;
+    cursor: pointer;
+    font-weight: 500;
+    transition: opacity 0.15s;
+  }
+  .btn:hover { opacity: 0.9; }
+  .btn-secondary {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--fg);
+    margin-left: 12px;
+  }
+  .hint {
+    margin-top: 20px;
+    font-size: 0.8rem;
+    color: #777;
+  }
+  #toolbar-extra {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    z-index: 100;
+    display: none;
+  }
+  #toolbar-extra.visible { display: block; }
+  #open-new {
+    background: rgba(0,0,0,0.6);
+    color: white;
+    border: 1px solid #555;
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+  }
+  @media (max-width: 600px) {
+    .upload-box { padding: 32px 20px; }
+    .upload-box h1 { font-size: 1.4rem; }
+  }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/epubier@0.4/dist/epubier.min.js"></script>
+</head>
+<body>
+<div id="app">
+  <div id="reader"></div>
+</div>
+
+<div id="upload-overlay">
+  <div class="upload-box" id="drop-zone">
+    <h1>EPUB 閱讀器</h1>
+    <p>選擇或拖放 EPUB 檔案開始閱讀<br>支援無 DRM 的 .epub 檔案</p>
+    <input type="file" id="file-input" accept=".epub,application/epub+zip">
+    <button class="btn" id="select-btn">選擇檔案</button>
+    <div class="hint">檔案只在您的瀏覽器中處理，不會上傳到任何伺服器</div>
+  </div>
+</div>
+
+<div id="toolbar-extra">
+  <button id="open-new">開啟新書</button>
+</div>
+
+<script>
+  const overlay = document.getElementById('upload-overlay');
+  const dropZone = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('file-input');
+  const selectBtn = document.getElementById('select-btn');
+  const readerEl = document.getElementById('reader');
+  const toolbarExtra = document.getElementById('toolbar-extra');
+  const openNewBtn = document.getElementById('open-new');
+
+  let currentReader = null;
+
+  function showUpload() {
+    overlay.classList.remove('hidden');
+    toolbarExtra.classList.remove('visible');
+    if (currentReader) {
+      try { currentReader.destroy(); } catch(e) {}
+      currentReader = null;
+    }
+    readerEl.innerHTML = '';
+  }
+
+  function hideUpload() {
+    overlay.classList.add('hidden');
+    toolbarExtra.classList.add('visible');
+  }
+
+  function openBook(file) {
+    if (!file || !file.name.toLowerCase().endsWith('.epub')) {
+      alert('請選擇有效的 .epub 檔案');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      const arrayBuffer = e.target.result;
+      // storageKey 用檔名，方便記住閱讀進度（存在 localStorage）
+      const storageKey = 'epub-' + file.name;
+
+      // 清除舊的 reader
+      if (currentReader) {
+        try { currentReader.destroy(); } catch(err) {}
+      }
+      readerEl.innerHTML = '';
+
+      try {
+        currentReader = epubier(readerEl, arrayBuffer, {
+          storageKey: storageKey,
+          theme: 'black',
+          immersive: true,
+          flow: 'paginated',
+          pageTurn: 'slide',
+          textSize: 100,
+          align: 'justify',
+          styles: {
+            accent: '#4a9eff'
+          },
+          onBackPressed: () => showUpload(),
+          onThemeChange: (theme) => {
+            document.body.style.background = theme.background || '#1a1a1a';
+            document.querySelector('meta[name="theme-color"]').setAttribute('content', theme.background || '#1a1a1a');
+          }
+        });
+        hideUpload();
+      } catch (err) {
+        console.error(err);
+        alert('無法開啟此 EPUB 檔案，請確認檔案是否完整且無 DRM。');
+        showUpload();
+      }
+    };
+    reader.onerror = () => alert('讀取檔案失敗');
+    reader.readAsArrayBuffer(file);
+  }
+
+  selectBtn.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', (e) => {
+    if (e.target.files[0]) openBook(e.target.files[0]);
+  });
+
+  openNewBtn.addEventListener('click', showUpload);
+
+  // Drag & Drop
+  ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+    dropZone.addEventListener(eventName, preventDefaults, false);
+    document.body.addEventListener(eventName, preventDefaults, false);
+  });
+
+  function preventDefaults(e) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  ['dragenter', 'dragover'].forEach(eventName => {
+    dropZone.addEventListener(eventName, () => dropZone.classList.add('dragover'), false);
+  });
+
+  ['dragleave', 'drop'].forEach(eventName => {
+    dropZone.addEventListener(eventName, () => dropZone.classList.remove('dragover'), false);
+  });
+
+  dropZone.addEventListener('drop', (e) => {
+    const dt = e.dataTransfer;
+    const file = dt.files[0];
+    if (file) openBook(file);
+  });
+
+  // 點擊 overlay 空白處也可以選檔（但主要用按鈕）
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) fileInput.click();
+  });
+</script>
+</body>
+</html>
